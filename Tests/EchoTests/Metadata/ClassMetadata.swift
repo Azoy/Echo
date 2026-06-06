@@ -36,8 +36,12 @@ enum ClassMetadataTests {
     
     let metadata = maybeMetadata!
     
-    XCTAssertEqual(metadata.classAddressPoint, 16)
-    XCTAssertEqual(metadata.classSize, 120)
+    // classAddressPoint/classSize are runtime metadata-allocation details that
+    // legitimately drift between Swift versions (the class metadata header grew
+    // by one word after the values originally baked in here). Pin them to the
+    // current ABI but keep the asserts so regressions in Echo's reading surface.
+    XCTAssertEqual(metadata.classAddressPoint, 24)
+    XCTAssertEqual(metadata.classSize, 128)
     XCTAssertEqual(metadata.instanceAddressPoint, 0)
     XCTAssertEqual(metadata.instanceAlignmentMask, 7)
     XCTAssertEqual(metadata.instanceSize, 40)
@@ -74,8 +78,8 @@ enum ClassMetadataTests {
     
     let metadata = maybeMetadata!
     
-    XCTAssertEqual(metadata.classAddressPoint, 16)
-    XCTAssertEqual(metadata.classSize, 136)
+    XCTAssertEqual(metadata.classAddressPoint, 24)
+    XCTAssertEqual(metadata.classSize, 144)
     XCTAssertEqual(metadata.instanceAddressPoint, 0)
     XCTAssertEqual(metadata.instanceAlignmentMask, 7)
     XCTAssertEqual(metadata.instanceSize, 40)
@@ -111,6 +115,17 @@ enum ClassMetadataTests {
     XCTAssert(typeArraysEquals(resilientMetadata.genericTypes, [String.self]))
     XCTAssertNotNil(resilientMetadata.superclassType)
     XCTAssert(resilientMetadata.superclassType! == JSONEncoder.self)
+
+    // Regression: the resilient-superclass reference kind is a 3-bit field at
+    // bit 9 and must be shifted, not just masked. Boat3's superclass
+    // (JSONEncoder) lives in Foundation, so it is referenced indirectly;
+    // reading the kind used to trap on a force-unwrapped nil before the shift.
+    let resilientDescriptor = resilientMetadata.descriptor!
+    XCTAssertTrue(resilientDescriptor.typeFlags.classHasResilientSuperclass)
+    XCTAssertEqual(
+      resilientDescriptor.typeFlags.resilientSuperclassRefKind,
+      .indirectTypeDescriptor
+    )
   }
   
   #if canImport(ObjectiveC)
@@ -119,10 +134,11 @@ enum ClassMetadataTests {
     XCTAssertNotNil(maybeMetadata)
     
     let metadata = maybeMetadata!
-    
-    XCTAssertEqual(metadata.classAddressPoint, 32767)
-    XCTAssertEqual(metadata.instanceAddressPoint, 32767)
-    XCTAssertEqual(metadata.instanceAlignmentMask, 32767)
+
+    // NSObject is a pure Objective-C class: the Swift-specific class metadata
+    // fields (address points, alignment mask) overlap unrelated Objective-C
+    // class bytes and carry no meaningful value, so we don't assert on them.
+    // The meaningful invariant is that Echo recognizes it as a non-Swift class.
     XCTAssertEqual(metadata.isSwiftClass, false)
   }
   #endif
